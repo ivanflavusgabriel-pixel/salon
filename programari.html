@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>Programări</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#fbf6f4;--card:#fff;--tx:#2b2226;--mu:#7a6a70;--ac:#c2587a;--on:#fff;--ln:#ecdfe3;--sel:#fbe7ee}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1619;--card:#271f23;--tx:#f3e9ed;--mu:#b3a0a8;--ac:#e07a9c;--on:#1c1619;--ln:#3a2e34;--sel:#3b2630;color-scheme:dark}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);margin:22px 0 10px}
+.muted{color:var(--mu)}.cat{display:block;margin:12px 0 6px}
+.svc{display:flex;align-items:center;gap:12px;background:var(--card);border:1.5px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:8px}
+.svc.on{border-color:var(--ac);background:var(--sel)}
+.svc input{width:20px;height:20px;margin:0;accent-color:var(--ac)}.svc span{flex:1}.svc small{display:block;color:var(--mu)}.svc b{white-space:nowrap}
+input,textarea{width:100%;padding:12px;margin-bottom:8px;border:1.5px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);font:inherit}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.slot{padding:10px 0;border:1.5px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);font:inherit}
+.slot.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
+.box{background:var(--card);border:1.5px solid var(--ln);border-radius:12px;padding:14px;margin:10px 0;white-space:pre-line}
+.box.off{opacity:.5}.box b{display:block}
+.btn{display:block;width:100%;margin:8px 0;padding:13px;border:0;border-radius:12px;background:var(--ac);color:var(--on);font:inherit;font-weight:700;cursor:pointer;text-align:center;text-decoration:none}
+.btn.alt{background:transparent;color:var(--ac);border:1.5px solid var(--ac)}
+.btn:disabled{opacity:.4}.err{color:#d33;min-height:1.3em}
+.tot{display:flex;justify-content:space-between;font-weight:700;font-size:18px;margin:16px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import {getFirestore,collection,doc,writeBatch,getDocs,query,where,documentId,onSnapshot,updateDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+
+/* ============ AICI EDITEZI ============ */
+const firebaseConfig = {
+  apiKey: "AIzaSyA6I_Z_iTKXQA3a_nT7lTuEFlo2uiK6XXc",
+  authDomain: "programare-salon-4324a.firebaseapp.com",
+  projectId: "programare-salon-4324a",
+  storageBucket: "programare-salon-4324a.firebasestorage.app",
+  messagingSenderId: "614994955228",
+  appId: "1:614994955228:web:096ca37ab585ff12b1dd19"
+};
+const ADMIN_UID = "8ZgLbVdxLdWg1SYZLsZXqR0Cgli2";
+const SALON = "Salon Bella";
+const ADRESA = "Str. Florilor nr. 5, București";
+const WHATSAPP = "40799116249";             // număr cu prefix de țară, fără + și spații
+const MONEDA = "lei";
+const ORAR = {0:null,1:[9,18],2:[9,18],3:[9,18],4:[9,18],5:[9,18],6:[9,14]};  // 0=duminică; null=închis
+const STEP = 30;                             // minute între ore
+const SERVICII = [                           // [categorie, nume, preț, durată în minute]
+  ["Păr","Tuns damă",80,45],["Păr","Tuns bărbați",50,30],["Păr","Coafat / Aranjat",70,40],["Păr","Vopsit (rădăcină)",150,90],
+  ["Unghii","Manichiură clasică",70,45],["Unghii","Manichiură cu gel",120,75],["Unghii","Pedichiură",100,60],
+  ["Față și corp","Epilat picioare (ceară)",90,40],["Față și corp","Curățare facială",160,60],["Față și corp","Make-up de zi",130,45]
+];
+/* ======================================= */
+
+const fb=initializeApp(firebaseConfig),db=getFirestore(fb),auth=getAuth(fb);
+const app=document.getElementById("app"),BASE=location.origin+location.pathname;
+const E=(t,x,c,p)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;if(p)p.append(e);return e;};
+const pad=n=>String(n).padStart(2,"0");
+const dmy=d=>d.split("-").reverse().join(".");
+const today=()=>{const n=new Date();return `${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`;};
+const durOf=a=>a.reduce((s,i)=>s+SERVICII[i][3],0), totOf=a=>a.reduce((s,i)=>s+SERVICII[i][2],0);
+const tel=p=>{p=p.replace(/\D/g,"");return p.startsWith("40")?p:"40"+p.replace(/^0/,"");};
+const wa=(n,t)=>window.open("https://wa.me/"+n+"?text="+encodeURIComponent(t),"_blank");
+const keys=(d,t,dur)=>{const [h,m]=t.split(":").map(Number),o=[];for(let i=0;i<Math.ceil(dur/STEP);i++){const x=h*60+m+i*STEP;o.push(`${d}_${pad(Math.floor(x/60))}${pad(x%60)}`);}return o;};
+async function taken(d){const s=await getDocs(query(collection(db,"slots"),where(documentId(),">=",d+"_0000"),where(documentId(),"<=",d+"_2359")));return new Set(s.docs.map(x=>x.id));}
+function starts(d,dur,tk,own){
+  const h=ORAR[new Date(d+"T12:00:00").getDay()];if(!h)return null;
+  const n=Math.ceil(dur/STEP),now=new Date(),out=[];
+  for(let m=h[0]*60;m+n*STEP<=h[1]*60;m+=STEP){
+    if(d===today()&&m<=now.getHours()*60+now.getMinutes())continue;
+    const t=`${pad(Math.floor(m/60))}:${pad(m%60)}`;
+    if(keys(d,t,dur).every(k=>!tk.has(k)||own.includes(k)))out.push(t);
+  }
+  return out;
+}
+function pickerUI(p,getDur,getOwn,onPick){
+  const di=E("input",null,null,p);di.type="date";di.min=today();
+  const g=E("div",null,"slots",p),msg=E("p","","muted",p);
+  di.onchange=async()=>{
+    g.innerHTML="";onPick(null,null);
+    if(!di.value)return;
+    if(!getDur()){msg.textContent="Alege mai întâi serviciile.";return;}
+    msg.textContent="Se încarcă…";
+    try{
+      const s=starts(di.value,getDur(),await taken(di.value),getOwn());
+      msg.textContent=s===null?"Salonul este închis în această zi.":s.length?"":"Nu sunt ore libere în această zi.";
+      (s||[]).forEach(t=>{const b=E("button",t,"slot",g);b.type="button";b.onclick=()=>{[...g.children].forEach(x=>x.classList.toggle("on",x===b));onPick(di.value,t);};});
+    }catch(e){msg.textContent="Eroare la încărcare: "+e.code;}
+  };
+  return di;
+}
+
+/* ---------- Client: formular ---------- */
+function clientView(){
+  E("h1",SALON,null,app);E("p",ADRESA,"muted",app);
+  const sel=new Set();let pk=[null,null],last="";
+  E("h2","1. Alege serviciile",null,app);
+  SERVICII.forEach((s,i)=>{
+    if(s[0]!==last){E("b",s[0],"cat",app);last=s[0];}
+    const l=E("label",null,"svc",app),cb=E("input",null,null,l);cb.type="checkbox";
+    E("small",s[3]+" min",null,E("span",s[1],null,l));E("b",s[2]+" "+MONEDA,null,l);
+    cb.onchange=()=>{cb.checked?sel.add(i):sel.delete(i);l.classList.toggle("on",cb.checked);upd();};
+  });
+  E("h2","2. Data și ora",null,app);
+  const ui=pickerUI(app,()=>durOf([...sel]),()=>[],(d,t)=>pk=[d,t]);
+  E("h2","3. Datele tale",null,app);
+  const nm=E("input",null,null,app);nm.placeholder="Nume";nm.maxLength=60;
+  const tl=E("input",null,null,app);tl.type="tel";tl.placeholder="Telefon";tl.maxLength=20;
+  const nt=E("textarea",null,null,app);nt.placeholder="Mențiuni (opțional)";nt.maxLength=300;
+  const tot=E("div",null,"tot",app);E("span","Total",null,tot);const tv=E("span","0 "+MONEDA,null,tot);
+  const btn=E("button","Trimite programarea","btn",app),er=E("div",null,"err",app);
+  function upd(){const a=[...sel];tv.textContent=totOf(a)+" "+MONEDA+(a.length?` · ~${durOf(a)} min`:"");pk=[null,null];if(ui.value)ui.onchange();}
+  btn.onclick=async()=>{
+    const a=[...sel],n=nm.value.trim(),ph=tl.value.trim();er.textContent="";
+    if(!a.length)return er.textContent="Alege cel puțin un serviciu.";
+    if(!pk[0])return er.textContent="Alege data și ora.";
+    if(!n||ph.replace(/\D/g,"").length<9)return er.textContent="Completează numele și un telefon valid.";
+    btn.disabled=true;
+    const ref=doc(collection(db,"bookings")),dur=durOf(a),b=writeBatch(db);
+    b.set(ref,{name:n,phone:ph,note:nt.value.trim(),svc:a.map(i=>SERVICII[i][1]),d:pk[0],t:pk[1],dur,total:totOf(a),status:"pending",created:serverTimestamp()});
+    keys(pk[0],pk[1],dur).forEach(k=>b.set(doc(db,"slots",k),{x:true}));
+    try{await b.commit();location.href=BASE+"?b="+ref.id;}
+    catch(e){btn.disabled=false;er.textContent=e.code==="permission-denied"?"Ora tocmai a fost ocupată. Alege altă oră.":"Eroare: "+e.code;ui.onchange();}
+  };
+}
+
+/* ---------- Client: starea programării ---------- */
+function statusView(id){
+  E("h1",SALON,null,app);const box=E("div",null,null,app),ref=doc(db,"bookings",id);
+  onSnapshot(ref,s=>{
+    box.innerHTML="";
+    if(!s.exists()){E("p","Această programare nu mai există.",null,box);return;}
+    const b=s.data();
+    E("div",`${dmy(b.d)}, ora ${b.t}\n${b.svc.join(", ")}\nTotal: ${b.total} ${MONEDA}\n${b.name}`,"box",box);
+    const say=x=>E("p",x,null,box);
+    if(b.status==="pending"){say("⏳ Cererea a fost trimisă. Salonul o va confirma. Păstrează acest link ca să vezi răspunsul.");
+      E("button","Anunță salonul pe WhatsApp","btn",box).onclick=()=>wa(WHATSAPP,`Bună! Am făcut o programare la ${SALON}, ${dmy(b.d)} ora ${b.t}. Detalii: ${BASE}?b=${id}`);}
+    else if(b.status==="confirmed")say("✅ Programarea este confirmată. Te așteptăm!");
+    else if(b.status==="proposed"){say(`🔁 Salonul îți propune o altă oră: ${dmy(b.d)}, ora ${b.t}. Ești de acord?`);
+      E("button","Sunt de acord","btn",box).onclick=()=>updateDoc(ref,{status:"confirmed"});
+      E("button","Nu mă potrivește","btn alt",box).onclick=()=>updateDoc(ref,{status:"declined"}).then(()=>wa(WHATSAPP,`Bună! Sunt ${b.name}. Nu mă potrivește ${dmy(b.d)} ora ${b.t}. Putem găsi altă oră?`));}
+    else if(b.status==="declined")say("Ai refuzat noua oră. Salonul te va contacta.");
+    else say("❌ Programarea a fost anulată.");
+  },e=>box.textContent="Eroare: "+e.code);
+}
+
+/* ---------- Administrare ---------- */
+const ST={pending:"în așteptare",confirmed:"confirmată",proposed:"propusă clientului",declined:"refuzată de client",cancelled:"anulată"};
+function adminView(){
+  E("h1","Administrare",null,app);const box=E("div",null,null,app);
+  onAuthStateChanged(auth,u=>{
+    box.innerHTML="";
+    if(u&&u.uid===ADMIN_UID)return adminList(box);
+    if(u)signOut(auth);
+    const em=E("input",null,null,box),pw=E("input",null,null,box),go=E("button","Intră în cont","btn",box),er=E("div",null,"err",box);
+    em.type="email";em.placeholder="Email";pw.type="password";pw.placeholder="Parola";
+    go.onclick=()=>signInWithEmailAndPassword(auth,em.value.trim(),pw.value).catch(()=>er.textContent="Email sau parolă greșite.");
+  });
+}
+function adminList(box){
+  E("button","Ieșire","btn alt",box).onclick=()=>signOut(auth);
+  const wrap=E("div",null,null,box);
+  onSnapshot(collection(db,"bookings"),s=>{
+    wrap.innerHTML="";
+    const L=s.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>(a.d+a.t).localeCompare(b.d+b.t));
+    if(!L.length)E("p","Nu există programări.","muted",wrap);
+    L.forEach(b=>card(b,wrap));
+  },e=>wrap.textContent="Eroare: "+e.code);
+}
+function card(b,wrap){
+  const c=E("div",null,"box"+(b.status==="cancelled"?" off":""),wrap),ref=doc(db,"bookings",b.id),own=keys(b.d,b.t,b.dur);
+  E("b",`${dmy(b.d)} · ${b.t} — ${ST[b.status]||b.status}`,null,c);
+  E("div",`${b.name} · ${b.phone}\n${b.svc.join(", ")}\nTotal ${b.total} ${MONEDA}`+(b.note?`\nMențiuni: ${b.note}`:""),null,c);
+  if(b.status==="cancelled")return;
+  const link=BASE+"?b="+b.id,nm=b.name;
+  const msg={confirmed:`Bună, ${nm}! Programarea ta la ${SALON}, ${dmy(b.d)} ora ${b.t}, este confirmată. Detalii: ${link}`,
+    proposed:`Bună, ${nm}! Îți propunem altă oră pentru programarea ta la ${SALON}: ${dmy(b.d)}, ora ${b.t}. Te rugăm să accepți sau să refuzi aici: ${link}`}[b.status]||`Bună, ${nm}! Despre programarea ta la ${SALON}: ${link}`;
+  if(b.status==="pending")E("button","Confirmă","btn",c).onclick=()=>updateDoc(ref,{status:"confirmed"});
+  const prop=E("button","Propune altă dată/oră","btn alt",c),pb=E("div",null,null,c);pb.hidden=true;
+  let np=[null,null];
+  pickerUI(pb,()=>b.dur,()=>own,(d,t)=>np=[d,t]);
+  const sv=E("button","Salvează noua oră","btn",pb);
+  prop.onclick=()=>pb.hidden=!pb.hidden;
+  sv.onclick=async()=>{
+    if(!np[0])return alert("Alege data și ora.");
+    const bt=writeBatch(db);
+    own.forEach(k=>bt.delete(doc(db,"slots",k)));
+    keys(np[0],np[1],b.dur).forEach(k=>bt.set(doc(db,"slots",k),{x:true}));
+    bt.update(ref,{d:np[0],t:np[1],status:"proposed"});
+    try{await bt.commit();alert("Salvat. Apasă „Anunță clientul” ca să-i trimiți propunerea.");}catch(e){alert("Eroare: "+e.code);}
+  };
+  E("button","Anunță clientul pe WhatsApp","btn alt",c).onclick=()=>wa(tel(b.phone),msg);
+  E("button","Anulează programarea","btn alt",c).onclick=async()=>{
+    if(!confirm("Anulezi această programare?"))return;
+    const bt=writeBatch(db);own.forEach(k=>bt.delete(doc(db,"slots",k)));bt.update(ref,{status:"cancelled"});
+    try{await bt.commit();}catch(e){alert("Eroare: "+e.code);}
+  };
+}
+
+const q=new URLSearchParams(location.search);
+if(q.has("admin")||location.hash==="#admin")adminView();else if(q.get("b"))statusView(q.get("b"));else clientView();
+</script>
+</body>
+</html>
